@@ -108,7 +108,7 @@ var cue=null,bin=null,rtReady=false,started=false,failed=false,autoTimer=0,logs=
 var DEV=window.PSX_DEV?!Q.has('pick'):(Q.has('dev')||Q.has('cue')||Q.has('bin')),devCue='',devBin='',devWarn='';
 if(DEV){
   devCue=new URL(Q.get('cue')||'PaRappa.cue',location.href).href;
-  devBin=Q.get('bin')||'https://media.githubusercontent.com/media/rhubix74-tech/parappaweb/refs/heads/main/PaRappa.bin';
+  devBin=Q.get('bin')||'https://media.githubusercontent.com/media/rhubix74-tech/parappaweb/main/raw/PaRappa.bin';
   cue={name:'PaRappa.cue'};
   bin={name:'PaRappa.bin',size:0};
 }
@@ -301,17 +301,41 @@ function discLooksRight(chunks,len){
   var s='';for(var i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));
   return s.indexOf('SCUS_941.83')>=0}
 async function devCopyBin(FS){
-  var r=await fetch(devBin,{cache:'no-store'});
-  if(!r.ok)throw new Error('could not fetch '+devBin+' ('+r.status+'). Is the server running in the folder that holds the disc?');
-  var total=+r.headers.get('content-length')||0,st=FS.open('/disc/game.bin','w'),pos=0,lastP=0,head=[],hl=0;
+  /* GitHub LFS media URLs vary by route; try the documented raw route first,
+     then compatible branch-reference forms. */
+  var urls=[devBin];
+  if(!Q.has('bin')){
+    urls.push('https://media.githubusercontent.com/media/rhubix74-tech/parappaweb/refs/heads/main/PaRappa.bin');
+    urls.push('https://media.githubusercontent.com/media/rhubix74-tech/parappaweb/main/PaRappa.bin');
+    urls.push('https://media.githubusercontent.com/media/rhubix74-tech/parappaweb/refs/heads/main/raw/PaRappa.bin');
+  }
+  var r=null,errors=[];
+  for(var ui=0;ui<urls.length;ui++){
+    try{
+      var candidate=await fetch(urls[ui],{cache:'no-store',redirect:'follow'});
+      if(candidate.ok){r=candidate;devBin=urls[ui];break;}
+      errors.push(urls[ui]+' ('+candidate.status+')');
+    }catch(e){errors.push(urls[ui]+' ('+e.message+')');}
+  }
+  if(!r)throw new Error('Could not download PaRappa.bin from GitHub LFS. Tried: '+errors.join(' ; ')+'. Confirm that the 727 MB LFS object was uploaded successfully with git lfs push --all origin.');
+  var total=+r.headers.get('content-length')||0,rd=r.body.getReader(),first=[],firstLen=0;
+  /* Read and validate the first response bytes before creating the disc file.
+     This prevents accidentally treating a small Git LFS pointer text file as a disc. */
+  var firstRead=await rd.read();
+  if(firstRead.done)throw new Error('GitHub returned an empty PaRappa.bin response.');
+  first.push(firstRead.value);firstLen+=firstRead.value.length;
+  var prefix='';
+  for(var pi=0;pi<firstLen;pi++)prefix+=String.fromCharCode(firstRead.value[pi]);
+  if(prefix.indexOf('version https://git-lfs.github.com/spec/v1')===0){
+    throw new Error('GitHub returned the Git LFS pointer instead of the actual disc image. Upload the LFS object with: git lfs push --all origin');
+  }
+  var st=FS.open('/disc/game.bin','w'),pos=0,lastP=0,head=[],hl=0;
   if(total){try{FS.allocate(st,0,total)}catch(e){L('[dev] pre-size skipped: '+e)}}
-  var rd=r.body.getReader();
-  for(;;){var c=await rd.read();if(c.done)break;var u=c.value;
-    FS.write(st,u,0,u.length,pos);pos+=u.length;
-    if(hl<2097152){head.push(u);hl+=u.length}
-    if(pos-lastP>=16777216){lastP=pos;prog(total?pos/total:0,'Loading disc...',mb(pos)+(total?' / '+mb(total):''))}}
+  async function writeChunk(u){FS.write(st,u,0,u.length,pos);pos+=u.length;if(hl<2097152){var take=u.subarray(0,Math.min(u.length,2097152-hl));head.push(take);hl+=take.length;}if(pos-lastP>=16777216){lastP=pos;prog(total?pos/total:0,'Loading disc...',mb(pos)+(total?' / '+mb(total):''));}}
+  await writeChunk(firstRead.value);
+  for(;;){var c=await rd.read();if(c.done)break;await writeChunk(c.value);}
   FS.close(st);
-  L('[dev] disc copied: '+mb(pos)+(discLooksRight(head,hl)?' (SCUS-94183 found)':' (SCUS_941.83 not found in the first 2 MB)'))}
+  L('[dev] disc copied: '+mb(pos)+(discLooksRight(head,hl)?' (SCUS-94183 found)':' (SCUS_941.83 not found in the first 2 MB)'));}
 
 /* ---------- start ---------- */
 function prog(p,label,sub){$('barI').style.width=(p*100).toFixed(1)+'%';if(label)$('lt').textContent=label;$('lp').textContent=sub||''}
