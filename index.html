@@ -73,15 +73,15 @@ body.debug #log,body.debug #hud{display:block}
 
   <div id="menu">
     <div class="panel">
-      <h1>BRING YOUR<br>OWN DISC</h1>
-      <p class="sub">Your files stay on this computer. Nothing is uploaded.</p>
+      <h1>PARAPPA<br>WEB</h1>
+      <p class="sub">Loading the disc from GitHub. No local server required.</p>
       <button class="item" id="bCue"><span class="n">1</span><span class="t">Disc sheet</span><span class="v" id="vCue">.cue file</span></button>
       <button class="item" id="bBin"><span class="n">2</span><span class="t">Disc data</span><span class="v" id="vBin">.bin file</span></button>
       <button class="item play" id="bPlay">PLAY</button>
       <div id="msg"></div>
       <div id="ebar"><div id="elab">Loading engine...</div><div class="trk"><i id="ebi"></i></div></div>
       <div class="keys" id="keys"><span><b class="key">&uarr;</b><b class="key">&darr;</b>move</span><span><b class="key">K</b>select</span><span><b class="key">Enter</b>start</span></div>
-      <p class="hint">Drop both files anywhere &nbsp;·&nbsp; or click</p>
+      <p class="hint">Disc files are loaded from GitHub Pages and Git LFS.</p>
       <p class="hint" id="svRow">Save data stays in this browser &nbsp;·&nbsp; <a id="svExp">Export</a> &nbsp;·&nbsp; <a id="svImp">Import</a></p>
     </div>
     <div id="load"><div class="lt" id="lt">Loading disc...</div><div id="bar"><i id="barI"></i></div><div id="lp"></div></div>
@@ -103,16 +103,15 @@ var stage=$('stage'),canvas=$('canvas'),menu=$('menu'),msg=$('msg'),picker=$('pi
 var items=[$('bCue'),$('bBin'),$('bPlay')],selIdx=0;
 var cue=null,bin=null,rtReady=false,started=false,failed=false,autoTimer=0,logs=[];
 
-/* ---------- dev mode: read game.cue + game.bin from this page's folder ----------
-   On with ?dev (or ?cue=..&bin=.., or a build made by make-index.py --dev; ?pick turns it off).
-   Needs http://, a browser blocks file:// pages from reading sibling files. */
+/* ---------- GitHub Pages mode: load the cue sheet and LFS disc image remotely ----------
+   No local server or local disc files are required. Optional ?pick switches to manual file selection. */
 var DEV=window.PSX_DEV?!Q.has('pick'):(Q.has('dev')||Q.has('cue')||Q.has('bin')),devCue='',devBin='',devWarn='';
-if(DEV&&location.protocol==='file:'){DEV=false;devWarn='Dev mode needs a local server (browsers block file:// pages from reading other files). Run  python3 -m http.server 8080  in this folder and open http://localhost:8080/ instead.'}
-if(DEV){var devBase=Q.get('dev')||'game';
-  devCue=new URL(Q.get('cue')||devBase+'.cue',location.href).href;
-  devBin=new URL(Q.get('bin')||devBase+'.bin',location.href).href;
-  cue={name:decodeURIComponent(devCue.split('/').pop())};
-  bin={name:decodeURIComponent(devBin.split('/').pop()),size:0}}
+if(DEV){
+  devCue=new URL(Q.get('cue')||'PaRappa.cue',location.href).href;
+  devBin=Q.get('bin')||'https://media.githubusercontent.com/media/rhubix74-tech/parappaweb/refs/heads/main/PaRappa.bin';
+  cue={name:'PaRappa.cue'};
+  bin={name:'PaRappa.bin',size:0};
+}
 
 /* ---------- log (hidden unless ?debug) ---------- */
 var logEl=$('log'),logBuf=[],raf=0,underruns=0,lastFps='';
