@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
+<base href="https://cdn.jsdelivr.net/gh/rhubix74-tech/parappaweb@main/">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Disc player</title>
@@ -559,12 +560,56 @@ if (DEBUG) {
   })(last);
 }
 
-/* ---------- dev mode: read game.cue and game.bin from this page's folder ---------- */
-if (window.PSX_DEV) {
-  fetch("game.cue").then(function(r){ return r.blob(); }).then(function (b) { b.name = "game.cue"; files.cue = b; return fetch("game.bin"); })
-    .then(function(r){ return r.blob(); }).then(function (b) { b.name = "game.bin"; files.bin = b; refresh(); maybeAuto(); })
-    .catch(function (e) { toast("Dev mode could not read game.cue and game.bin: " + e.message); });
-}
+/* ---------- automatically load lowercase disc files from this repository ---------- */
+(function loadRepositoryDisc() {
+  // Both paths are relative to the repository root supplied by the <base> tag.
+  var cueURL = new URL("parappa.cue", document.baseURI).href;
+  var binURL = new URL("parappa.bin", document.baseURI).href;
+
+  function fetchDisc(url, filename) {
+    return fetch(url, { cache: "no-store" }).then(function (response) {
+      if (!response.ok) {
+        throw new Error(filename + " returned HTTP " + response.status + " (" + url + ")");
+      }
+      return response.blob();
+    }).then(function (blob) {
+      // Git LFS pointer files are small text files, not the actual disc image.
+      if (filename === "parappa.bin" && blob.size < 1024 * 1024) {
+        return blob.text().then(function (text) {
+          if (/^version https:\/\/git-lfs\.github\.com\/spec\/v1/m.test(text)) {
+            throw new Error("parappa.bin is being served as a Git LFS pointer, not the actual BIN. The BIN must be stored as a normal Git file or served from an LFS media URL.");
+          }
+          return blob;
+        });
+      }
+      return blob;
+    }).then(function (blob) {
+      try {
+        Object.defineProperty(blob, "name", { value: filename });
+      } catch (e) {
+        try { blob.name = filename; } catch (ignored) {}
+      }
+      return blob;
+    });
+  }
+
+  toast("Loading parappa.cue and parappa.bin…");
+  Promise.all([
+    fetchDisc(cueURL, "parappa.cue"),
+    fetchDisc(binURL, "parappa.bin")
+  ]).then(function (discFiles) {
+    files.cue = discFiles[0];
+    files.bin = discFiles[1];
+    checkDisc();
+    refresh();
+    maybeAuto();
+    toast("Disc files loaded automatically");
+  }).catch(function (error) {
+    toast("Automatic disc loading failed: " + (error && error.message || error));
+    if (DEBUG) addLog("Repository disc fetch failed: " + (error && error.stack || error));
+    refresh();
+  });
+}());
 
 applyAspect(); setSel(0); refresh(); refreshCardInfo();
 window.addEventListener("beforeunload", scan);
