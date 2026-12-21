@@ -238,6 +238,10 @@ function onStatus(text){
 }
 window.Module = {
   canvas: canvas, noInitialRun: true, noRaf: false,
+  // Load the split Emscripten runtime files from the same jsDelivr repository root.
+  locateFile: function (path, prefix) {
+    return new URL(path, document.baseURI).href;
+  },
   print: addLog,
   printErr: function (s) { addLog(s); if (!DEBUG && /error|fail|abort/i.test(String(s))) console.error(s); },
   setStatus: onStatus,
@@ -560,40 +564,47 @@ if (DEBUG) {
   })(last);
 }
 
-/* ---------- automatically load lowercase disc files from this repository ---------- */
+/* ---------- automatically load disc files using the emulator's proven source pattern ---------- */
 (function loadRepositoryDisc() {
-  // Both paths are relative to the repository root supplied by the <base> tag.
+  // The CUE is a small ordinary file, served from the repository CDN root.
   var cueURL = new URL("parappa.cue", document.baseURI).href;
-  var binURL = new URL("parappa.bin", document.baseURI).href;
+
+  // The BIN is Git LFS-tracked. Use the LFS media endpoint to retrieve the
+  // actual ~700 MB object rather than the small text pointer in the Git tree.
+  var binURL = "https://media.githubusercontent.com/media/rhubix74-tech/parappaweb/main/parappa.bin";
 
   function fetchDisc(url, filename) {
-    return fetch(url, { cache: "no-store" }).then(function (response) {
+    return fetch(url, { cache: "no-store", credentials: "omit" }).then(function (response) {
       if (!response.ok) {
         throw new Error(filename + " returned HTTP " + response.status + " (" + url + ")");
       }
       return response.blob();
     }).then(function (blob) {
-      // Git LFS pointer files are small text files, not the actual disc image.
+      // A Git LFS pointer is only a few hundred bytes; reject it before
+      // the emulator attempts to copy it into MEMFS as the disc image.
       if (filename === "parappa.bin" && blob.size < 1024 * 1024) {
         return blob.text().then(function (text) {
           if (/^version https:\/\/git-lfs\.github\.com\/spec\/v1/m.test(text)) {
-            throw new Error("parappa.bin is being served as a Git LFS pointer, not the actual BIN. The BIN must be stored as a normal Git file or served from an LFS media URL.");
+            throw new Error("The BIN URL returned a Git LFS pointer instead of the actual disc image.");
           }
-          return blob;
+          throw new Error("The BIN response is unexpectedly small (" + blob.size + " bytes); expected the full disc image.");
         });
       }
-      return blob;
-    }).then(function (blob) {
       try {
         Object.defineProperty(blob, "name", { value: filename });
       } catch (e) {
         try { blob.name = filename; } catch (ignored) {}
       }
       return blob;
+    }).catch(function (error) {
+      if (error instanceof TypeError) {
+        throw new Error("The browser could not fetch " + filename + ". This may be a CORS or network restriction.");
+      }
+      throw error;
     });
   }
 
-  toast("Loading parappa.cue and parappa.bin…");
+  toast("Loading PaRappa disc files…");
   Promise.all([
     fetchDisc(cueURL, "parappa.cue"),
     fetchDisc(binURL, "parappa.bin")
@@ -615,6 +626,6 @@ applyAspect(); setSel(0); refresh(); refreshCardInfo();
 window.addEventListener("beforeunload", scan);
 }());
 </script>
-<script src="PaRappa.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/rhubix74-tech/parappaweb@main/PaRappa.js"></script>
 </body>
 </html>
