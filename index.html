@@ -560,27 +560,40 @@ if (DEBUG) {
   })(last);
 }
 
-/* ---------- automatically load lowercase disc files from this repository ---------- */
-(function loadRepositoryDisc() {
-  // Both paths are relative to the repository root supplied by the <base> tag.
-  var cueURL = new URL("parappa.cue", document.baseURI).href;
-  var binURL = new URL("parappa.bin", document.baseURI).href;
+/* ---------- automatically load the disc files from Google Drive ---------- */
+(function loadGoogleDriveDisc() {
+  var DRIVE_BIN_ID = "1W1mPXaB8J3qUn5LwVmKICFT5Abog4rTq";
+  var DRIVE_CUE_ID = "1oOWHuOls6SmSWrNADO_6ttRGaFJvHPYk";
+
+  function driveURL(id) {
+    return "https://drive.usercontent.google.com/download?id=" +
+      encodeURIComponent(id) + "&export=download&confirm=t";
+  }
 
   function fetchDisc(url, filename) {
-    return fetch(url, { cache: "no-store" }).then(function (response) {
+    return fetch(url, { cache: "no-store", credentials: "omit" }).then(function (response) {
       if (!response.ok) {
-        throw new Error(filename + " returned HTTP " + response.status + " (" + url + ")");
+        throw new Error(filename + " returned HTTP " + response.status);
       }
       return response.blob();
     }).then(function (blob) {
-      // Git LFS pointer files are small text files, not the actual disc image.
-      if (filename === "parappa.bin" && blob.size < 1024 * 1024) {
-        return blob.text().then(function (text) {
-          if (/^version https:\/\/git-lfs\.github\.com\/spec\/v1/m.test(text)) {
-            throw new Error("parappa.bin is being served as a Git LFS pointer, not the actual BIN. The BIN must be stored as a normal Git file or served from an LFS media URL.");
+      // Google Drive may return an HTML confirmation/error page instead of file bytes.
+      if (blob.size < 1024 * 1024) {
+        return blob.slice(0, Math.min(blob.size, 65536)).text().then(function (sample) {
+          if (/^\s*(<!doctype\s+html|<html)|google drive|virus scan|download anyway|sign in/i.test(sample)) {
+            throw new Error(filename + " returned a Google Drive webpage instead of the file. Check that sharing is set to Anyone with the link and that Drive is not showing a download confirmation.");
+          }
+          if (filename === "parappa.bin" &&
+              /^version https:\/\/git-lfs\.github\.com\/spec\/v1/m.test(sample)) {
+            throw new Error("The BIN URL returned a Git LFS pointer, not the disc image.");
           }
           return blob;
         });
+      }
+      try {
+        Object.defineProperty(blob, "name", { value: filename });
+      } catch (e) {
+        try { blob.name = filename; } catch (ignored) {}
       }
       return blob;
     }).then(function (blob) {
@@ -590,13 +603,18 @@ if (DEBUG) {
         try { blob.name = filename; } catch (ignored) {}
       }
       return blob;
+    }).catch(function (error) {
+      if (error instanceof TypeError) {
+        throw new Error("Google Drive blocked the browser's cross-origin fetch (likely a CORS restriction). The disc cannot be loaded directly from Drive by this page; use a CORS-enabled file host or proxy.");
+      }
+      throw error;
     });
   }
 
-  toast("Loading parappa.cue and parappa.bin…");
+  toast("Loading disc files from Google Drive…");
   Promise.all([
-    fetchDisc(cueURL, "parappa.cue"),
-    fetchDisc(binURL, "parappa.bin")
+    fetchDisc(driveURL(DRIVE_CUE_ID), "parappa.cue"),
+    fetchDisc(driveURL(DRIVE_BIN_ID), "parappa.bin")
   ]).then(function (discFiles) {
     files.cue = discFiles[0];
     files.bin = discFiles[1];
@@ -606,7 +624,7 @@ if (DEBUG) {
     toast("Disc files loaded automatically");
   }).catch(function (error) {
     toast("Automatic disc loading failed: " + (error && error.message || error));
-    if (DEBUG) addLog("Repository disc fetch failed: " + (error && error.stack || error));
+    if (DEBUG) addLog("Google Drive disc fetch failed: " + (error && error.stack || error));
     refresh();
   });
 }());
